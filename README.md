@@ -114,21 +114,25 @@ Because the HTML is static, CSV updates do not automatically change the page con
 
 ## GitHub Pages
 
-This repository is prepared for GitHub Pages using the `docs/` directory.
+This repository is prepared for GitHub Pages using the `docs/` directory. The live project page is:
 
-After pushing to GitHub, enable Pages:
+```text
+https://5donghwan.github.io/eprint_bot/
+```
+
+The current deployment uses the `gh-pages` branch, generated from `docs/`:
+
+```bash
+git subtree push --prefix docs origin gh-pages
+```
+
+If you prefer GitHub's branch/folder setting instead, enable Pages manually:
 
 1. Open the repository settings on GitHub.
 2. Go to `Pages`.
 3. Set source to `Deploy from a branch`.
 4. Select branch `main` and folder `/docs`.
 5. Save.
-
-The project page should become available at:
-
-```text
-https://5donghwan.github.io/eprint_bot/
-```
 
 The Pages dashboard loads these files:
 
