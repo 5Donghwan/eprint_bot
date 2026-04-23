@@ -14,6 +14,7 @@ This project keeps four main datasets:
 It also includes:
 
 - `eprint_local_index.html`: a local browsable HTML view with collapsible sections, year filters, venue filters, and keyword filters
+- `docs/index.html`: a GitHub Pages-ready static dashboard that loads CSV files from `docs/data/`
 - `scrape_eprint.py`: the crawler and CSV update script
 
 ## Current Workflow
@@ -45,6 +46,14 @@ Refresh a full year:
 python3 scrape_eprint.py --refresh-year 2026
 ```
 
+Refresh a full year through OAI-PMH metadata:
+
+```bash
+python3 scrape_eprint.py --refresh-year-oai 2026
+```
+
+This is useful when the individual HTML paper pages are temporarily rate-limited. It preserves existing HTML-only `Publication info` fields, but newly added OAI-only rows will not have `Publication info` until a later HTML crawl fills them in.
+
 Update recent papers:
 
 ```bash
@@ -56,6 +65,14 @@ Update a custom recent window:
 ```bash
 python3 scrape_eprint.py --update-recent --days 14
 ```
+
+Use more than one paper-page worker only if needed:
+
+```bash
+python3 scrape_eprint.py --refresh-year 2026 --workers 2
+```
+
+The default is `--workers 1` to avoid ePrint `429 Too Many Requests` responses. The crawler also uses a process-wide delay and aborts incomplete full-year refreshes without overwriting existing CSVs.
 
 Fetch a month using OAI-PMH and write month-specific CSV files:
 
@@ -95,11 +112,47 @@ Current UI features:
 
 Because the HTML is static, CSV updates do not automatically change the page contents unless the HTML is rebuilt separately.
 
+## GitHub Pages
+
+This repository is prepared for GitHub Pages using the `docs/` directory.
+
+After pushing to GitHub, enable Pages:
+
+1. Open the repository settings on GitHub.
+2. Go to `Pages`.
+3. Set source to `Deploy from a branch`.
+4. Select branch `main` and folder `/docs`.
+5. Save.
+
+The project page should become available at:
+
+```text
+https://5donghwan.github.io/eprint_bot/
+```
+
+The Pages dashboard loads these files:
+
+- `docs/data/2026_all_papers.csv`
+- `docs/data/2026_interest_papers.csv`
+- `docs/data/2025_published_or_accepted.csv`
+- `docs/data/2025_interest_papers.csv`
+
+When root CSV files are refreshed, sync them into `docs/data/` before committing:
+
+```bash
+cp 2026_all_papers.csv docs/data/2026_all_papers.csv
+cp 2026_interest_papers.csv docs/data/2026_interest_papers.csv
+cp 2025_published_or_accepted.csv docs/data/2025_published_or_accepted.csv
+cp 2025_interest_papers.csv docs/data/2025_interest_papers.csv
+```
+
 ## Repository Layout
 
 ```text
 scrape_eprint.py
 eprint_local_index.html
+docs/index.html
+docs/data/
 2026_all_papers.csv
 2026_interest_papers.csv
 2025_published_or_accepted.csv
@@ -111,3 +164,4 @@ eprint_local_index.html
 - The current scraper logic depends on the live HTML structure of ePrint paper pages.
 - `Published elsewhere` classification is based on the paper page `Publication info`.
 - Month-based collection uses OAI-PMH because that endpoint supports date-window queries cleanly.
+- OAI-PMH datestamps are revision dates, not paper-number years; year-based OAI refresh filters records by `/YYYY/` in the paper URL.

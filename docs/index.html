@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cryptology ePrint Watch</title>
+  <style>
+    :root {
+      --bg: #f3efe4;
+      --bg-2: #e8dfcf;
+      --ink: #1d1a14;
+      --muted: #736958;
+      --card: rgba(255, 252, 244, 0.92);
+      --line: #ded4c1;
+      --accent: #174f6f;
+      --accent-2: #bf6b35;
+      --good: #2f6f54;
+      --shadow: 0 24px 70px rgba(40, 31, 18, 0.13);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 12% 8%, rgba(191, 107, 53, 0.18), transparent 34rem),
+        radial-gradient(circle at 88% 0%, rgba(23, 79, 111, 0.18), transparent 30rem),
+        linear-gradient(135deg, var(--bg), var(--bg-2));
+      font-family: ui-serif, Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+      min-height: 100vh;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .shell {
+      width: min(1500px, calc(100vw - 36px));
+      margin: 0 auto;
+      padding: 28px 0 54px;
+    }
+
+    .hero {
+      border: 1px solid rgba(222, 212, 193, 0.9);
+      background: rgba(255, 252, 244, 0.72);
+      box-shadow: var(--shadow);
+      border-radius: 28px;
+      padding: clamp(22px, 4vw, 44px);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero::after {
+      content: "";
+      position: absolute;
+      right: -90px;
+      top: -90px;
+      width: 320px;
+      height: 320px;
+      background: repeating-linear-gradient(45deg, rgba(23, 79, 111, 0.12), rgba(23, 79, 111, 0.12) 2px, transparent 2px, transparent 14px);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+
+    .eyebrow {
+      text-transform: uppercase;
+      letter-spacing: 0.18em;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--accent-2);
+      margin-bottom: 10px;
+    }
+
+    h1 {
+      font-size: clamp(34px, 6vw, 76px);
+      line-height: 0.95;
+      margin: 0;
+      max-width: 960px;
+    }
+
+    .subtitle {
+      max-width: 820px;
+      color: var(--muted);
+      font-size: 18px;
+      line-height: 1.6;
+      margin: 18px 0 0;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 26px;
+    }
+
+    .stat {
+      background: rgba(255, 255, 255, 0.58);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 16px;
+    }
+
+    .stat strong {
+      display: block;
+      font-size: 30px;
+      line-height: 1;
+      color: var(--accent);
+    }
+
+    .stat span {
+      display: block;
+      color: var(--muted);
+      font-size: 13px;
+      margin-top: 7px;
+    }
+
+    .toolbar {
+      display: grid;
+      grid-template-columns: minmax(220px, 1fr) repeat(4, max-content);
+      gap: 10px;
+      align-items: center;
+      margin: 24px 0 14px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      padding: 12px;
+      border-radius: 18px;
+      border: 1px solid rgba(222, 212, 193, 0.9);
+      background: rgba(243, 239, 228, 0.88);
+      backdrop-filter: blur(12px);
+    }
+
+    input, select, button {
+      font: inherit;
+      border: 1px solid var(--line);
+      background: rgba(255,255,255,0.8);
+      color: var(--ink);
+      border-radius: 12px;
+      padding: 10px 12px;
+      min-height: 42px;
+    }
+
+    input { width: 100%; }
+    button { cursor: pointer; font-weight: 700; }
+    button:hover { border-color: var(--accent); }
+    button.active { background: var(--accent); color: white; border-color: var(--accent); }
+
+    .grid {
+      display: grid;
+      gap: 18px;
+    }
+
+    details.panel {
+      border: 1px solid var(--line);
+      background: var(--card);
+      box-shadow: 0 12px 34px rgba(40, 31, 18, 0.08);
+      border-radius: 22px;
+      overflow: clip;
+    }
+
+    details.panel > summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 18px 20px;
+      background: rgba(255, 248, 235, 0.8);
+      border-bottom: 1px solid var(--line);
+      font-size: 21px;
+      font-weight: 900;
+    }
+
+    details.panel > summary::-webkit-details-marker { display: none; }
+    .summary-left { display: flex; align-items: center; gap: 10px; }
+    .chev { color: var(--accent-2); transition: transform 160ms ease; }
+    details:not([open]) .chev { transform: rotate(-90deg); }
+    .count-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 54px;
+      border-radius: 999px;
+      padding: 5px 10px;
+      background: rgba(23, 79, 111, 0.11);
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 900;
+    }
+
+    .panel-body { padding: 0 0 10px; }
+    .table-wrap { max-height: 660px; overflow: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 14px;
+    }
+
+    th, td {
+      padding: 12px 13px;
+      border-bottom: 1px solid rgba(222, 212, 193, 0.78);
+      vertical-align: top;
+      text-align: left;
+    }
+
+    th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: #efe6d5;
+      color: #3c3429;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    tbody tr:nth-child(odd) { background: rgba(255, 255, 255, 0.42); }
+    tbody tr:hover { background: rgba(23, 79, 111, 0.08); }
+
+    .id {
+      font-weight: 900;
+      color: var(--accent-2);
+      white-space: nowrap;
+    }
+
+    .title {
+      font-weight: 800;
+      min-width: 280px;
+    }
+
+    .authors {
+      min-width: 220px;
+      color: #4d453a;
+    }
+
+    .pub {
+      min-width: 250px;
+      color: #4a4135;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 7px;
+    }
+
+    .chip {
+      border: 1px solid rgba(23, 79, 111, 0.22);
+      background: rgba(23, 79, 111, 0.08);
+      color: var(--accent);
+      border-radius: 999px;
+      padding: 3px 7px;
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .links {
+      white-space: nowrap;
+      font-weight: 800;
+    }
+
+    .status {
+      color: var(--muted);
+      margin: 12px 2px 0;
+      font-size: 14px;
+    }
+
+    .error {
+      background: #fff1ed;
+      border: 1px solid #e8b8a6;
+      color: #7f2d16;
+      border-radius: 14px;
+      padding: 14px;
+      margin-top: 16px;
+      display: none;
+    }
+
+    @media (max-width: 980px) {
+      .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .toolbar { grid-template-columns: 1fr 1fr; }
+      .toolbar input { grid-column: 1 / -1; }
+    }
+
+    @media (max-width: 640px) {
+      .shell { width: min(100vw - 20px, 1500px); padding-top: 10px; }
+      .hero { border-radius: 18px; }
+      .stats { grid-template-columns: 1fr; }
+      .toolbar { grid-template-columns: 1fr; position: static; }
+      details.panel > summary { align-items: flex-start; flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <section class="hero">
+      <div class="eyebrow">IACR ePrint local watch</div>
+      <h1>Cryptology ePrint Digest</h1>
+      <p class="subtitle">
+        2026 ePrint 전체 목록과 관심 키워드 논문, 2025/2026 Published elsewhere 논문을 한 곳에서 검색하고 필터링합니다.
+      </p>
+      <div class="stats">
+        <div class="stat"><strong id="stat-2026-all">-</strong><span>2026 all papers</span></div>
+        <div class="stat"><strong id="stat-keyword">-</strong><span>keyword matches</span></div>
+        <div class="stat"><strong id="stat-published">-</strong><span>published elsewhere</span></div>
+        <div class="stat"><strong id="stat-visible">-</strong><span>currently visible</span></div>
+      </div>
+    </section>
+
+    <section class="toolbar" aria-label="Filters">
+      <input id="search" type="search" placeholder="Search title, author, publication info, keyword...">
+      <select id="year-filter">
+        <option value="all">All years</option>
+        <option value="2026">2026</option>
+        <option value="2025">2025</option>
+      </select>
+      <select id="venue-filter">
+        <option value="all">All venues</option>
+      </select>
+      <select id="keyword-filter">
+        <option value="all">All keywords</option>
+      </select>
+      <select id="sort-mode">
+        <option value="newest">Newest paper #</option>
+        <option value="oldest">Oldest paper #</option>
+        <option value="venue">Venue grouped</option>
+        <option value="keyword">Keyword grouped</option>
+        <option value="title">Title A-Z</option>
+      </select>
+    </section>
+
+    <div id="error" class="error"></div>
+    <div id="status" class="status">Loading CSV data...</div>
+
+    <section class="grid">
+      <details class="panel" open>
+        <summary><span class="summary-left"><span class="chev">▾</span>Keyword Matches</span><span class="count-pill" id="count-keyword">0</span></summary>
+        <div class="panel-body"><div class="table-wrap"><table><thead id="head-keyword"></thead><tbody id="body-keyword"></tbody></table></div></div>
+      </details>
+
+      <details class="panel" open>
+        <summary><span class="summary-left"><span class="chev">▾</span>Published Elsewhere</span><span class="count-pill" id="count-published">0</span></summary>
+        <div class="panel-body"><div class="table-wrap"><table><thead id="head-published"></thead><tbody id="body-published"></tbody></table></div></div>
+      </details>
+
+      <details class="panel">
+        <summary><span class="summary-left"><span class="chev">▾</span>2026 Full List</span><span class="count-pill" id="count-2026">0</span></summary>
+        <div class="panel-body"><div class="table-wrap"><table><thead id="head-2026"></thead><tbody id="body-2026"></tbody></table></div></div>
+      </details>
+    </section>
+  </main>
+
+  <script>
+    const DATA_FILES = {
+      all2026: 'data/2026_all_papers.csv',
+      interest2026: 'data/2026_interest_papers.csv',
+      published2025: 'data/2025_published_or_accepted.csv',
+      interest2025: 'data/2025_interest_papers.csv',
+    };
+
+    const INTEREST_KEYWORDS = [
+      'zero-knowledge', 'zero knowledge', 'zkp', 'zk snark', 'zk-snark', 'zksnark', 'snark', 'snarks',
+      'zkstark', 'zk-stark', 'stark', 'starks', 'plonk', 'plonkish', 'groth16', 'bulletproof',
+      'bulletproofs', 'fri', 'sumcheck', 'sum-check', 'r1cs', 'iop', 'interactive oracle proof',
+      'lookup argument', 'plookup', 'polynomial commitment', 'polynomial commitments', 'kzg', 'kate',
+      'ipa', 'inner product argument', 'blockchain', 'smart contract', 'rollup', 'layer 2', 'l2',
+      'mev', 'maximal extractable value', 'front-running', 'transaction ordering', 'mempool',
+      'threshold encryption', 'threshold decryption', 'distributed key generation', 'dkg', 'batched',
+      'batch encryption', 'fair ordering', 'proposer-builder separation', 'pbs'
+    ];
+
+    const VENUES = [
+      'CRYPTO', 'EUROCRYPT', 'ASIACRYPT', 'TCC', 'PKC', 'TCHES', 'CHES', 'FSE', 'USENIX',
+      'ACM CCS', 'CCS', 'IEEE S&P', 'NDSS', 'FC', 'Financial Cryptography', 'PETS',
+      'Journal of Cryptology', 'IACR Transactions', 'PoPETs', 'CIC'
+    ];
+
+    const state = {
+      all2026: [],
+      interest2026: [],
+      published2025: [],
+      interest2025: [],
+      rows: { keyword: [], published: [], full2026: [] },
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const escapeHtml = (s = '') => String(s)
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#39;');
+
+    function parseCSV(text) {
+      const rows = [];
+      let row = [];
+      let cell = '';
+      let quoted = false;
+
+      for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        const next = text[i + 1];
+        if (quoted) {
+          if (char === '"' && next === '"') {
+            cell += '"';
+            i++;
+          } else if (char === '"') {
+            quoted = false;
+          } else {
+            cell += char;
+          }
+        } else if (char === '"') {
+          quoted = true;
+        } else if (char === ',') {
+          row.push(cell);
+          cell = '';
+        } else if (char === '\n') {
+          row.push(cell.replace(/\r$/, ''));
+          rows.push(row);
+          row = [];
+          cell = '';
+        } else {
+          cell += char;
+        }
+      }
+      if (cell.length || row.length) {
+        row.push(cell.replace(/\r$/, ''));
+        rows.push(row);
+      }
+
+      const header = rows.shift() || [];
+      return rows
+        .filter((r) => r.some((v) => v.trim()))
+        .map((r) => Object.fromEntries(header.map((h, i) => [h, r[i] || ''])));
+    }
+
+    async function loadCSV(path) {
+      const response = await fetch(path, { cache: 'no-store' });
+      if (!response.ok) throw new Error(`${path}: ${response.status}`);
+      return parseCSV(await response.text()).map(normalizePaper);
+    }
+
+    function normalizePaper(row) {
+      const page = row.page_link || '';
+      const yearMatch = page.match(/\/(\d{4})\//);
+      const title = row.title || '';
+      const abstract = row.abstract || '';
+      const publication = row.publication_info || '';
+      const matchedKeywords = matchKeywords(`${title} ${abstract}`);
+      return {
+        id: row.paper_number || '',
+        idNum: Number.parseInt(row.paper_number || '0', 10) || 0,
+        year: yearMatch ? yearMatch[1] : '',
+        title,
+        authors: row.authors || '',
+        abstract,
+        publication,
+        publishedElsewhere: row.published_elsewhere || '',
+        latestDate: row.latest_date || '',
+        pdf: row.pdf_link || '',
+        page,
+        venue: detectVenue(publication),
+        keywords: matchedKeywords,
+      };
+    }
+
+    function matchKeywords(text) {
+      const haystack = text.toLowerCase();
+      return INTEREST_KEYWORDS.filter((keyword) => haystack.includes(keyword.toLowerCase()));
+    }
+
+    function detectVenue(text) {
+      const haystack = text.toLowerCase();
+      const venue = VENUES.find((v) => haystack.includes(v.toLowerCase()));
+      if (venue) return venue;
+      if (haystack.includes('published elsewhere')) return 'Other Published Elsewhere';
+      if (haystack.includes('published by the iacr')) return 'IACR Publication';
+      return 'Unknown';
+    }
+
+    function uniqByPage(rows) {
+      const map = new Map();
+      rows.forEach((row) => map.set(row.page || `${row.year}/${row.id}`, row));
+      return [...map.values()];
+    }
+
+    function buildRows() {
+      const published2026 = state.all2026.filter((p) => p.publication.toLowerCase().includes('published elsewhere'));
+      state.rows.keyword = uniqByPage([...state.interest2026, ...state.interest2025]);
+      state.rows.published = uniqByPage([...published2026, ...state.published2025]);
+      state.rows.full2026 = state.all2026;
+    }
+
+    function populateFilters() {
+      const venues = [...new Set(state.rows.published.map((p) => p.venue).filter(Boolean))].sort();
+      $('venue-filter').innerHTML = '<option value="all">All venues</option>' + venues.map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
+      const keywords = [...new Set(state.rows.keyword.flatMap((p) => p.keywords))].sort((a, b) => a.localeCompare(b));
+      $('keyword-filter').innerHTML = '<option value="all">All keywords</option>' + keywords.map((k) => `<option value="${escapeHtml(k)}">${escapeHtml(k)}</option>`).join('');
+    }
+
+    function passesFilters(p, kind) {
+      const q = $('search').value.trim().toLowerCase();
+      const year = $('year-filter').value;
+      const venue = $('venue-filter').value;
+      const keyword = $('keyword-filter').value;
+      const haystack = `${p.id} ${p.title} ${p.authors} ${p.publication} ${p.abstract} ${p.keywords.join(' ')}`.toLowerCase();
+      if (q && !haystack.includes(q)) return false;
+      if (year !== 'all' && p.year !== year) return false;
+      if (kind === 'published' && venue !== 'all' && p.venue !== venue) return false;
+      if (kind === 'keyword' && keyword !== 'all' && !p.keywords.includes(keyword)) return false;
+      return true;
+    }
+
+    function sortRows(rows) {
+      const mode = $('sort-mode').value;
+      return [...rows].sort((a, b) => {
+        if (mode === 'oldest') return a.idNum - b.idNum;
+        if (mode === 'title') return a.title.localeCompare(b.title);
+        if (mode === 'venue') return a.venue.localeCompare(b.venue) || b.idNum - a.idNum;
+        if (mode === 'keyword') return (a.keywords[0] || 'zz').localeCompare(b.keywords[0] || 'zz') || b.idNum - a.idNum;
+        return b.idNum - a.idNum;
+      });
+    }
+
+    function renderTable(headId, bodyId, rows, kind) {
+      $(headId).innerHTML = '<tr><th>ID</th><th>Title</th><th>Authors</th><th>Publication / Tags</th><th>Links</th></tr>';
+      $(bodyId).innerHTML = rows.map((p) => {
+        const tags = kind === 'keyword' ? p.keywords.slice(0, 6) : [p.venue].filter(Boolean);
+        const pub = p.publication || (kind === 'keyword' ? '' : p.publishedElsewhere);
+        return `<tr>
+          <td class="id">${escapeHtml(p.year)}/${escapeHtml(p.id)}</td>
+          <td class="title">${escapeHtml(p.title)}</td>
+          <td class="authors">${escapeHtml(p.authors)}</td>
+          <td class="pub">${escapeHtml(pub)}<div class="chips">${tags.map((t) => `<span class="chip">${escapeHtml(t)}</span>`).join('')}</div></td>
+          <td class="links"><a href="${escapeHtml(p.page)}" target="_blank" rel="noopener">paper</a>${p.pdf ? ` · <a href="${escapeHtml(p.pdf)}" target="_blank" rel="noopener">pdf</a>` : ''}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    function render() {
+      const keyword = sortRows(state.rows.keyword.filter((p) => passesFilters(p, 'keyword')));
+      const published = sortRows(state.rows.published.filter((p) => passesFilters(p, 'published')));
+      const full2026 = sortRows(state.rows.full2026.filter((p) => passesFilters(p, 'full')));
+
+      renderTable('head-keyword', 'body-keyword', keyword, 'keyword');
+      renderTable('head-published', 'body-published', published, 'published');
+      renderTable('head-2026', 'body-2026', full2026, 'full');
+
+      $('count-keyword').textContent = keyword.length.toLocaleString();
+      $('count-published').textContent = published.length.toLocaleString();
+      $('count-2026').textContent = full2026.length.toLocaleString();
+      $('stat-visible').textContent = (keyword.length + published.length + full2026.length).toLocaleString();
+    }
+
+    async function init() {
+      try {
+        const [all2026, interest2026, published2025, interest2025] = await Promise.all([
+          loadCSV(DATA_FILES.all2026),
+          loadCSV(DATA_FILES.interest2026),
+          loadCSV(DATA_FILES.published2025),
+          loadCSV(DATA_FILES.interest2025),
+        ]);
+        Object.assign(state, { all2026, interest2026, published2025, interest2025 });
+        buildRows();
+        populateFilters();
+
+        $('stat-2026-all').textContent = state.all2026.length.toLocaleString();
+        $('stat-keyword').textContent = state.rows.keyword.length.toLocaleString();
+        $('stat-published').textContent = state.rows.published.length.toLocaleString();
+        $('status').textContent = `Loaded ${new Date().toLocaleString()} · data from ./data/*.csv`;
+        render();
+      } catch (error) {
+        $('error').style.display = 'block';
+        $('error').textContent = `CSV loading failed: ${error.message}. 로컬 파일로 직접 열면 브라우저 CORS 때문에 실패할 수 있으니 GitHub Pages 또는 로컬 서버로 열어주세요.`;
+        $('status').textContent = 'Failed to load data.';
+      }
+    }
+
+    ['search', 'year-filter', 'venue-filter', 'keyword-filter', 'sort-mode'].forEach((id) => {
+      $(id).addEventListener('input', render);
+      $(id).addEventListener('change', render);
+    });
+
+    init();
+  </script>
+</body>
+</html>

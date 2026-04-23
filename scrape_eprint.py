@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import calendar
 import csv
+import os
 import random
 import sys
 import time
@@ -40,6 +41,8 @@ USER_AGENT = "eprint-bot/1.0 (+https://eprint.iacr.org/)"
 MIN_DELAY = 1.0
 MAX_DELAY = 2.0
 TIMEOUT = 20
+DEFAULT_WORKERS = 1
+MAX_RETRIES = 4
 OAI_NS = {
     "oai": "http://www.openarchives.org/OAI/2.0/",
     "dc": "http://purl.org/dc/elements/1.1/",
@@ -145,6 +148,10 @@ class Paper:
 class Fetcher:
     def __init__(self, respect_robots: bool = False) -> None:
         self._local = threading.local()
+        self._throttle_lock = threading.Lock()
+        self._last_request_at = 0.0
+        self.rate_limited = False
+        self.incomplete_run = False
         self.respect_robots = respect_robots
         self.robots = self._load_robots() if respect_robots else None
 
@@ -178,25 +185,63 @@ class Fetcher:
             return True
         return self.robots.can_fetch(USER_AGENT, url)
 
+    def polite_wait(self) -> None:
+        """Apply a process-wide delay so parallel workers do not overload ePrint."""
+        with self._throttle_lock:
+            now = time.monotonic()
+            wait_for = self._last_request_at + random.uniform(MIN_DELAY, MAX_DELAY) - now
+            if wait_for > 0:
+                time.sleep(wait_for)
+            self._last_request_at = time.monotonic()
+
     def get(self, url: str) -> Optional[requests.Response]:
         if not self.can_fetch(url):
             print(f"Blocked by robots.txt: {url}", file=sys.stderr)
             return None
-        try:
-            session = self._get_session()
-            resp = session.get(url, timeout=TIMEOUT)
-            resp.raise_for_status()
-            content_type = resp.headers.get("Content-Type", "").lower()
-            if "text/html" not in content_type and "application/xhtml+xml" not in content_type:
-                print(f"Non-HTML content skipped: {url} ({content_type})", file=sys.stderr)
-                return None
-            return resp
-        except requests.RequestException as exc:
-            print(f"Request failed: {url} ({exc})", file=sys.stderr)
-            return None
-        finally:
-            # Polite delay between requests.
-            time.sleep(random.uniform(MIN_DELAY, MAX_DELAY))
+
+        session = self._get_session()
+        for attempt in range(1, MAX_RETRIES + 1):
+            self.polite_wait()
+            try:
+                resp = session.get(url, timeout=TIMEOUT)
+                if resp.status_code == 429:
+                    if attempt == MAX_RETRIES:
+                        self.rate_limited = True
+                        self.incomplete_run = True
+                        print(f"Rate limit persisted after retries: {url}", file=sys.stderr)
+                        return None
+                    retry_after = resp.headers.get("Retry-After")
+                    if retry_after and retry_after.isdigit():
+                        backoff = int(retry_after)
+                    else:
+                        backoff = min(120, 15 * attempt)
+                    print(
+                        f"Rate limited: {url}; sleeping {backoff}s "
+                        f"(retry {attempt}/{MAX_RETRIES})",
+                        file=sys.stderr,
+                    )
+                    time.sleep(backoff)
+                    continue
+                resp.raise_for_status()
+                content_type = resp.headers.get("Content-Type", "").lower()
+                if "text/html" not in content_type and "application/xhtml+xml" not in content_type:
+                    print(f"Non-HTML content skipped: {url} ({content_type})", file=sys.stderr)
+                    return None
+                return resp
+            except requests.RequestException as exc:
+                if attempt == MAX_RETRIES:
+                    self.incomplete_run = True
+                    print(f"Request failed: {url} ({exc})", file=sys.stderr)
+                    return None
+                backoff = min(60, 5 * attempt)
+                print(
+                    f"Request failed: {url} ({exc}); sleeping {backoff}s "
+                    f"(retry {attempt}/{MAX_RETRIES})",
+                    file=sys.stderr,
+                )
+                time.sleep(backoff)
+
+        return None
 
 
 def normalize_whitespace(text: str) -> str:
@@ -344,7 +389,12 @@ def list_year_paper_urls(year: int, fetcher: Fetcher) -> list[str]:
     return sorted(paper_urls)
 
 
-def fetch_papers_from_urls(urls: list[str], fetcher: Fetcher, label: str) -> list[Paper]:
+def fetch_papers_from_urls(
+    urls: list[str],
+    fetcher: Fetcher,
+    label: str,
+    max_workers: int = DEFAULT_WORKERS,
+) -> list[Paper]:
     papers: list[Paper] = []
     total = len(urls)
     print(f"[{label}] Found {total} paper links")
@@ -352,7 +402,19 @@ def fetch_papers_from_urls(urls: list[str], fetcher: Fetcher, label: str) -> lis
     def _fetch_one(u: str) -> Optional[Paper]:
         return parse_paper_page(u, fetcher)
 
-    with ThreadPoolExecutor(max_workers=4) as executor:
+    if max_workers <= 1:
+        for idx, url in enumerate(urls, start=1):
+            paper = _fetch_one(url)
+            status = "Done" if paper else "Skipped"
+            print(f"[{label}] {idx}/{total} {status} {url}")
+            if paper:
+                papers.append(paper)
+            elif fetcher.rate_limited:
+                print(f"[{label}] Aborting early because ePrint is rate limiting requests.", file=sys.stderr)
+                break
+        return papers
+
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
         future_map = {executor.submit(_fetch_one, u): u for u in urls}
         for idx, future in enumerate(as_completed(future_map), start=1):
             url = future_map[future]
@@ -361,20 +423,35 @@ def fetch_papers_from_urls(urls: list[str], fetcher: Fetcher, label: str) -> lis
             except Exception as exc:
                 print(f"[{label}] Error parsing {url}: {exc}", file=sys.stderr)
                 paper = None
-            print(f"[{label}] {idx}/{total} Done {url}")
+            status = "Done" if paper else "Skipped"
+            print(f"[{label}] {idx}/{total} {status} {url}")
             if paper:
                 papers.append(paper)
+            elif fetcher.rate_limited:
+                print(f"[{label}] Aborting early because ePrint is rate limiting requests.", file=sys.stderr)
+                break
 
     return papers
 
 
-def fetch_year(year: int, fetcher: Fetcher) -> list[Paper]:
+def fetch_year(year: int, fetcher: Fetcher, max_workers: int = DEFAULT_WORKERS) -> list[Paper]:
     """Fetch all paper pages listed on the year page, following pagination."""
     urls = list_year_paper_urls(year, fetcher)
-    return fetch_papers_from_urls(urls, fetcher, str(year))
+    papers = fetch_papers_from_urls(urls, fetcher, str(year), max_workers=max_workers)
+    if len(papers) != len(urls):
+        fetcher.incomplete_run = True
+        print(
+            f"[{year}] Incomplete refresh: parsed {len(papers)} of {len(urls)} paper pages.",
+            file=sys.stderr,
+        )
+    return papers
 
 
-def fetch_recent_days(fetcher: Fetcher, days: int = 7) -> list[Paper]:
+def fetch_recent_days(
+    fetcher: Fetcher,
+    days: int = 7,
+    max_workers: int = DEFAULT_WORKERS,
+) -> list[Paper]:
     """Fetch papers listed on /days/<days> only (incremental source)."""
     days_url = urljoin(BASE_URL, f"days/{days}")
     resp = fetcher.get(days_url)
@@ -391,12 +468,13 @@ def fetch_recent_days(fetcher: Fetcher, days: int = 7) -> list[Paper]:
             paper_urls.add(urljoin(BASE_URL, path.rstrip("/")))
 
     sorted_urls = sorted(paper_urls)
-    return fetch_papers_from_urls(sorted_urls, fetcher, f"days/{days}")
+    return fetch_papers_from_urls(sorted_urls, fetcher, f"days/{days}", max_workers=max_workers)
 
 
 def fetch_oai(url: str, fetcher: Fetcher) -> Optional[requests.Response]:
     """Fetch OAI-PMH or feed endpoints without HTML content checks."""
     try:
+        fetcher.polite_wait()
         session = fetcher._get_session()
         resp = session.get(url, timeout=TIMEOUT)
         resp.raise_for_status()
@@ -404,8 +482,6 @@ def fetch_oai(url: str, fetcher: Fetcher) -> Optional[requests.Response]:
     except requests.RequestException as exc:
         print(f"Request failed: {url} ({exc})", file=sys.stderr)
         return None
-    finally:
-        time.sleep(random.uniform(MIN_DELAY, MAX_DELAY))
 
 
 def parse_oai_record(record: ET.Element) -> Optional[Paper]:
@@ -510,6 +586,21 @@ def fetch_month_via_oai(fetcher: Fetcher, month_str: str) -> list[Paper]:
     return fetch_oai_records(fetcher, from_date, until_date)
 
 
+def fetch_year_via_oai(fetcher: Fetcher, year: int) -> list[Paper]:
+    """Fetch all OAI records for a year without visiting individual HTML pages."""
+    from_date = datetime(year, 1, 1).date()
+    until_date = datetime(year, 12, 31).date()
+    today = datetime.now().date()
+    if until_date > today:
+        until_date = today
+    print(f"[year {year} OAI] Fetching OAI records from {from_date} to {until_date}")
+    records = fetch_oai_records(fetcher, from_date.isoformat(), until_date.isoformat())
+    # OAI datestamps are revision dates, so a 2026 OAI query can include older
+    # paper numbers revised in 2026. Keep only URLs whose archive year matches.
+    year_prefix = f"/{year}/"
+    return [p for p in records if urlparse(p.page_url).path.startswith(year_prefix)]
+
+
 def filter_accepted(paper: Paper) -> bool:
     """Return True if the paper is marked as published elsewhere in Publication info."""
     pub_info = paper.publication_info.lower()
@@ -570,7 +661,8 @@ def extract_latest_date(text: str) -> str:
 
 
 def write_csv(path: str, papers: Iterable[Paper]) -> None:
-    with open(path, "w", newline="", encoding="utf-8") as f:
+    tmp_path = f"{path}.tmp"
+    with open(tmp_path, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(
             [
@@ -599,6 +691,7 @@ def write_csv(path: str, papers: Iterable[Paper]) -> None:
                     p.page_url,
                 ]
             )
+    os.replace(tmp_path, path)
 
 
 def read_csv(path: str) -> list[Paper]:
@@ -645,6 +738,40 @@ def merge_papers(existing: list[Paper], incoming: list[Paper]) -> tuple[list[Pap
         if key not in merged:
             added.append(p)
         merged[key] = p
+    return list(merged.values()), added
+
+
+def merge_oai_with_existing(existing: list[Paper], incoming: list[Paper]) -> tuple[list[Paper], list[Paper]]:
+    """Merge OAI metadata while preserving HTML-only publication fields."""
+    merged: dict[str, Paper] = {_paper_number_key(p.number): p for p in existing}
+    added: list[Paper] = []
+
+    for p in incoming:
+        key = _paper_number_key(p.number)
+        old = merged.get(key)
+        if old is None:
+            merged[key] = p
+            added.append(p)
+            continue
+
+        publication_info = old.publication_info or p.publication_info
+        published_elsewhere = old.published_elsewhere or p.published_elsewhere
+        title = p.title or old.title
+        authors = p.authors or old.authors
+        abstract = p.abstract or old.abstract
+        merged[key] = Paper(
+            number=p.number or old.number,
+            title=title,
+            authors=authors,
+            abstract=abstract,
+            pdf_url=p.pdf_url or old.pdf_url,
+            page_url=p.page_url or old.page_url,
+            full_text=normalize_whitespace(f"{title} {abstract} {publication_info}"),
+            publication_info=publication_info,
+            published_elsewhere=published_elsewhere,
+            latest_date=p.latest_date or old.latest_date,
+        )
+
     return list(merged.values()), added
 
 
@@ -841,12 +968,31 @@ def main() -> int:
         help="Rebuild a full year's CSVs by crawling that year page, e.g. --refresh-year 2026",
     )
     parser.add_argument(
+        "--refresh-year-oai",
+        type=int,
+        help=(
+            "Refresh a year's CSVs through OAI-PMH metadata. This is faster and useful "
+            "when HTML pages are rate-limited, but new rows will not have Publication info."
+        ),
+    )
+    parser.add_argument(
         "--refresh-month",
         help="Fetch papers for a month via OAI-PMH, format YYYY-MM",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=DEFAULT_WORKERS,
+        help=(
+            "Number of parallel paper-page workers. Default: 1, which is safest "
+            "against ePrint rate limits."
+        ),
     )
     args = parser.parse_args()
     if args.days < 1:
         parser.error("--days must be >= 1")
+    if args.workers < 1:
+        parser.error("--workers must be >= 1")
     if args.refresh_month:
         try:
             datetime.strptime(args.refresh_month, "%Y-%m")
@@ -857,13 +1003,43 @@ def main() -> int:
 
     if args.refresh_year is not None:
         year = args.refresh_year
-        papers = fetch_year(year, fetcher)
+        papers = fetch_year(year, fetcher, max_workers=args.workers)
+        if not papers or fetcher.incomplete_run:
+            print(
+                f"{year} refresh failed or incomplete; existing CSV files were not modified.",
+                file=sys.stderr,
+            )
+            return 1
         write_csv(f"{year}_all_papers.csv", papers)
         interest = [p for p in papers if filter_interest(p)]
         write_csv(f"{year}_interest_papers.csv", interest)
         print(f"{year} papers: {len(papers)}")
         print(f"{year} interest papers: {len(interest)}")
         print("Local HTML not modified by this script.")
+        return 0
+
+    if args.refresh_year_oai is not None:
+        year = args.refresh_year_oai
+        existing = read_csv(f"{year}_all_papers.csv")
+        papers_oai = fetch_year_via_oai(fetcher, year)
+        if not papers_oai:
+            print(f"{year} OAI refresh failed: no papers returned; existing CSV files were not modified.", file=sys.stderr)
+            return 1
+        merged, added = merge_oai_with_existing(existing, papers_oai)
+        merged = sorted(merged, key=lambda p: int(p.number) if p.number.isdigit() else 0, reverse=True)
+        write_csv(f"{year}_all_papers.csv", merged)
+        interest = [p for p in merged if filter_interest(p)]
+        write_csv(f"{year}_interest_papers.csv", interest)
+        print(f"{year} OAI papers: {len(papers_oai)}")
+        print(f"{year} merged papers: {len(merged)}")
+        print(f"{year} newly added via OAI: {len(added)}")
+        print(f"{year} interest papers: {len(interest)}")
+        if added:
+            print(f"{year} newly added:")
+            for p in sorted(added, key=lambda x: int(x.number) if x.number.isdigit() else 0):
+                print(f"- {p.number} | {p.title}")
+        print("Local HTML not modified by this script.")
+        print("Note: OAI metadata does not include HTML-only Publication info for newly added rows.")
         return 0
 
     if args.refresh_month:
@@ -889,7 +1065,7 @@ def main() -> int:
         if fetcher.can_fetch(days_url):
             # Primary incremental source: pages linked from /days/<N>.
             source_label = f"days/{args.days}"
-            recent_all = fetch_recent_days(fetcher, days=args.days)
+            recent_all = fetch_recent_days(fetcher, days=args.days, max_workers=args.workers)
             recent_2026 = [p for p in recent_all if "/2026/" in p.page_url]
             recent_2025 = [p for p in recent_all if "/2025/" in p.page_url]
         else:
@@ -902,8 +1078,12 @@ def main() -> int:
             year_2025_urls = list_year_paper_urls(2025, fetcher)
             new_2026_urls = [u for u in year_2026_urls if u.rstrip("/") not in existing_2026_urls]
             new_2025_urls = [u for u in year_2025_urls if u.rstrip("/") not in existing_2025_urls]
-            recent_2026 = fetch_papers_from_urls(new_2026_urls, fetcher, "2026-new")
-            recent_2025 = fetch_papers_from_urls(new_2025_urls, fetcher, "2025-new")
+            recent_2026 = fetch_papers_from_urls(
+                new_2026_urls, fetcher, "2026-new", max_workers=args.workers
+            )
+            recent_2025 = fetch_papers_from_urls(
+                new_2025_urls, fetcher, "2025-new", max_workers=args.workers
+            )
 
         merged_2026, added_2026 = merge_papers(existing_2026, recent_2026)
         write_csv("2026_all_papers.csv", merged_2026)
@@ -942,8 +1122,8 @@ def main() -> int:
         return 0
 
     with ThreadPoolExecutor(max_workers=2) as executor:
-        future_2026 = executor.submit(fetch_year, 2026, fetcher)
-        future_2025 = executor.submit(fetch_year, 2025, fetcher)
+        future_2026 = executor.submit(fetch_year, 2026, fetcher, args.workers)
+        future_2025 = executor.submit(fetch_year, 2025, fetcher, args.workers)
         papers_2026 = future_2026.result()
         papers_2025 = future_2025.result()
 
